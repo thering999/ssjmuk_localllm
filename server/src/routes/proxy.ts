@@ -361,27 +361,8 @@ proxyRouter.post('/chat/completions', async (req: Request, res: Response) => {
   const lastUserMsg = [...trimmedMessages].reverse().find(m => m.role === 'user');
   const isTinyTask = !hasImages && lastUserMsg && typeof lastUserMsg.content === 'string' && lastUserMsg.content.length < 50;
 
-  // --- Fast Semantic Cache Check ---
-  let cacheKey = '';
-  if (!stream && !hasImages && lastUserMsg && typeof lastUserMsg.content === 'string') {
-    cacheKey = crypto.createHash('sha256').update(JSON.stringify(trimmedMessages)).digest('hex');
-    const db = getDb();
-    const cached = db.prepare('SELECT response_json FROM semantic_cache WHERE query_hash = ?').get(cacheKey) as { response_json: string } | undefined;
-
-    if (cached) {
-      const result = JSON.parse(cached.response_json);
-      result._cached = true;
-      res.setHeader('X-Cache-Hit', 'true');
-      return res.json(result);
-    }
-  }
-
-  const estimatedInputTokens = trimmedMessages.reduce((sum, m) => {
-    if (typeof m.content !== 'string') return sum;
-    return sum + Math.ceil(m.content.length / 4);
-  }, 0);
-  const estimatedTotal = estimatedInputTokens + (max_tokens ?? 1000);
-
+  // Resolve the requested model before the cache, so an unknown/disabled model is
+  // always refused and a cached answer from another model is never returned.
   let preferredModel: number | undefined;
   if (isAutoModel(requestedModel)) {
     preferredModel = getStickyModel(trimmedMessages);
@@ -405,6 +386,27 @@ proxyRouter.post('/chat/completions', async (req: Request, res: Response) => {
   } else {
     preferredModel = getStickyModel(trimmedMessages);
   }
+
+  // --- Fast Semantic Cache Check ---
+  let cacheKey = '';
+  if (!stream && !hasImages && lastUserMsg && typeof lastUserMsg.content === 'string') {
+    cacheKey = crypto.createHash('sha256').update(JSON.stringify({ model: requestedModel && !isAutoModel(requestedModel) ? requestedModel : AUTO_MODEL_ID, messages: trimmedMessages })).digest('hex');
+    const db = getDb();
+    const cached = db.prepare('SELECT response_json FROM semantic_cache WHERE query_hash = ?').get(cacheKey) as { response_json: string } | undefined;
+
+    if (cached) {
+      const result = JSON.parse(cached.response_json);
+      result._cached = true;
+      res.setHeader('X-Cache-Hit', 'true');
+      return res.json(result);
+    }
+  }
+
+  const estimatedInputTokens = trimmedMessages.reduce((sum, m) => {
+    if (typeof m.content !== 'string') return sum;
+    return sum + Math.ceil(m.content.length / 4);
+  }, 0);
+  const estimatedTotal = estimatedInputTokens + (max_tokens ?? 1000);
 
   const skipKeys = new Set<string>();
   let lastError: any = null;

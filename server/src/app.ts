@@ -20,7 +20,9 @@ export function createApp() {
   const app = express();
 
   // Basic security and CORS
-  const allowedCorsOrigins = new Set(['*']);
+  // Browser access only for the local dashboard dev server and ALLOWED_ORIGINS.
+  // (In production the dashboard is served from this same origin, so it needs no CORS.)
+  const allowedCorsOrigins = new Set(['http://localhost:5173', 'http://127.0.0.1:5173']);
   if (process.env.ALLOWED_ORIGINS) {
     process.env.ALLOWED_ORIGINS.split(',').forEach(o => allowedCorsOrigins.add(o.trim()));
   }
@@ -50,6 +52,7 @@ export function createApp() {
   };
 
   // API routes
+  app.get('/api/ping', (_req, res) => { res.json({ ok: true }); });
   app.use('/api/auth', authRouter);
   app.use('/api/public', publicRouter);
   app.use('/api/keys', adminAuth, keysRouter);
