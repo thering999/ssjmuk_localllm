@@ -260,7 +260,8 @@ export function routeRequest(
     if (!entry.enabled) continue;
 
     // Get model details
-    let query = 'SELECT * FROM models WHERE id = ? AND enabled = 1';
+    // Embedding models live in the catalog too; never route a chat request to one
+    let query = 'SELECT * FROM models WHERE id = ? AND enabled = 1 AND is_embedding = 0';
     const params: any[] = [entry.model_db_id];
     
     if (requireVision) {

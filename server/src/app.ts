@@ -11,6 +11,7 @@ import { settingsRouter } from './routes/settings.js';
 import { proxyRouter } from './routes/proxy.js';
 import { authRouter, verifyToken } from './routes/auth.js';
 import { publicRouter } from './routes/public.js';
+import { healthRouter } from './routes/health.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -56,6 +57,8 @@ export function createApp() {
   app.use('/api/fallback', adminAuth, fallbackRouter);
   app.use('/api/analytics', adminAuth, analyticsRouter);
   app.use('/api/settings', adminAuth, settingsRouter);
+  // Key health (used by the Keys page) — was defined but never mounted, so the page got 404
+  app.use('/api/health', adminAuth, healthRouter);
 
   // OpenAI proxy route (v1)
   app.use('/v1', proxyRouter);
