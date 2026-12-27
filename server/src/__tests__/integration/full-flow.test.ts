@@ -2,6 +2,9 @@ import { describe, it, expect, beforeAll, vi } from 'vitest';
 import type { Express } from 'express';
 import { createApp } from '../../app.js';
 import { initDb, getDb, getUnifiedApiKey } from '../../db/index.js';
+import { adminHeaders } from '../helpers/admin.js';
+
+let admin: Record<string, string> = {};
 
 async function req(app: Express, method: string, path: string, body?: any, headers: Record<string, string> = {}) {
   const server = app.listen(0);
@@ -10,7 +13,7 @@ async function req(app: Express, method: string, path: string, body?: any, heade
 
   const res = await fetch(url, {
     method,
-    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(path.startsWith('/api/') ? admin : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
 
@@ -30,10 +33,11 @@ function authHeaders() {
 describe('Full Integration Flow', () => {
   let app: Express;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     process.env.ENCRYPTION_KEY = '0'.repeat(64);
     initDb(':memory:');
     app = createApp();
+    admin = await adminHeaders(app);
     // Clean
     const db = getDb();
     db.prepare('DELETE FROM api_keys').run();

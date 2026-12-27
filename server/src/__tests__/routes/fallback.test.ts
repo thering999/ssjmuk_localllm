@@ -2,15 +2,18 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import type { Express } from 'express';
 import { createApp } from '../../app.js';
 import { initDb } from '../../db/index.js';
+import { adminHeaders } from '../helpers/admin.js';
 
-async function request(app: Express, method: string, path: string, body?: any) {
+let admin: Record<string, string> = {};
+
+async function request(app: Express, method: string, path: string, body?: any, headers: Record<string, string> = {}) {
   const server = app.listen(0);
   const addr = server.address() as any;
   const url = `http://127.0.0.1:${addr.port}${path}`;
 
   const res = await fetch(url, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(path.startsWith('/api/') ? admin : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
 
@@ -22,10 +25,16 @@ async function request(app: Express, method: string, path: string, body?: any) {
 describe('Fallback API', () => {
   let app: Express;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     process.env.ENCRYPTION_KEY = '0'.repeat(64);
     initDb(':memory:');
     app = createApp();
+    admin = await adminHeaders(app);
+  });
+
+  it('admin routes refuse requests without a valid admin token', async () => {
+    const { status } = await request(app, 'GET', '/api/fallback', undefined, { Authorization: 'Bearer nope' });
+    expect(status).toBe(401);
   });
 
   it('GET /api/fallback returns fallback chain', async () => {

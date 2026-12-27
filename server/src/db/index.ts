@@ -50,6 +50,7 @@ export function initDb(dbPath?: string): Database.Database {
   migrateModelsV13(db);
   migrateModelsV14(db);
   migrateModelsV15(db);
+  migrateModelsV16(db);
   ensureUnifiedKey(db);
   ensureAdminPassword(db);
   ensureSessionSecret(db);
@@ -964,6 +965,28 @@ function migrateModelsV12(db: Database.Database) {
     for (const e of embeddings) insert.run(...e);
   });
   apply();
+  ensureEmbeddingFallbackRows(db);
+}
+
+/**
+ * Every catalog row needs exactly one fallback_config row (the V10/V11 orphan
+ * fill relies on it), but embedding models must never be tried for chat, so
+ * their rows are kept disabled.
+ */
+function ensureEmbeddingFallbackRows(db: Database.Database) {
+  const apply = db.transaction(() => {
+    const missing = db.prepare(`
+      SELECT m.id FROM models m
+      LEFT JOIN fallback_config f ON m.id = f.model_db_id
+      WHERE f.id IS NULL AND m.is_embedding = 1 ORDER BY m.id ASC
+    `).all() as { id: number }[];
+    if (missing.length > 0) {
+      const maxPriority = (db.prepare('SELECT COALESCE(MAX(priority), 0) AS mx FROM fallback_config').get() as { mx: number }).mx;
+      const addFb = db.prepare('INSERT INTO fallback_config (model_db_id, priority, enabled) VALUES (?, ?, 0)');
+      for (let i = 0; i < missing.length; i++) addFb.run(missing[i].id, maxPriority + i + 1);
+    }
+  });
+  apply();
 }
 
 function migrateModelsV13(db: Database.Database) {
@@ -1022,6 +1045,16 @@ function migrateModelsV15(db: Database.Database) {
       platform TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )
+  `).run();
+}
+
+function migrateModelsV16(db: Database.Database) {
+  // Existing databases: the V10/V11 orphan fill gave embedding models enabled
+  // chat fallback rows on the second start. Keep the rows, disable them.
+  ensureEmbeddingFallbackRows(db);
+  db.prepare(`
+    UPDATE fallback_config SET enabled = 0
+     WHERE enabled = 1 AND model_db_id IN (SELECT id FROM models WHERE is_embedding = 1)
   `).run();
 }
 

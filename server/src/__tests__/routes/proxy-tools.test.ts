@@ -2,6 +2,9 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import type { Express } from 'express';
 import { createApp } from '../../app.js';
 import { initDb, getDb, getUnifiedApiKey } from '../../db/index.js';
+import { adminHeaders } from '../helpers/admin.js';
+
+let admin: Record<string, string> = {};
 
 async function request(app: Express, method: string, path: string, body?: any, headers: Record<string, string> = {}) {
   const server = app.listen(0);
@@ -10,7 +13,7 @@ async function request(app: Express, method: string, path: string, body?: any, h
 
   const res = await fetch(url, {
     method,
-    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(path.startsWith('/api/') ? admin : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
 
@@ -30,10 +33,11 @@ function authHeaders() {
 describe('Proxy tool-calling support', () => {
   let app: Express;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     process.env.ENCRYPTION_KEY = '0'.repeat(64);
     initDb(':memory:');
     app = createApp();
+    admin = await adminHeaders(app);
   });
 
   beforeEach(async () => {
