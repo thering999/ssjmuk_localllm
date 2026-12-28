@@ -1113,15 +1113,23 @@ function ensureSessionSecret(db: Database.Database) {
   }
 }
 
-function ensureAdminPassword(db: Database.Database) {
-  const existing = db.prepare("SELECT value FROM settings WHERE key = 'admin_password'").get();
-  const newPassword = 'Ssjmukdahan4900036!@#';
-  const hashed = crypto.createHash('sha256').update(newPassword).digest('hex');
-
-  if (!existing) {
-    db.prepare("INSERT INTO settings (key, value) VALUES ('admin_password', ?)").run(hashed);
+// Admin password comes from ADMIN_PASSWORD in .env, never from the code (the repo is public).
+// - ADMIN_PASSWORD set: its hash is stored on every start, so editing .env and restarting changes the password.
+// - Not set, a hash already stored: keep it, so an existing install is never locked out on upgrade.
+// - Not set, nothing stored (fresh install): admin login stays closed until ADMIN_PASSWORD is set.
+export function ensureAdminPassword(db: Database.Database, password = process.env.ADMIN_PASSWORD ?? '') {
+  const existing = db.prepare("SELECT value FROM settings WHERE key = 'admin_password'").get() as { value: string } | undefined;
+  const wanted = password.trim();
+  if (wanted) {
+    const hashed = crypto.createHash('sha256').update(wanted).digest('hex');
+    if (existing?.value !== hashed) {
+      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_password', ?)").run(hashed);
+    }
+    return;
+  }
+  if (existing) {
+    console.warn('ADMIN_PASSWORD is not set in .env: keeping the admin password already stored. Set ADMIN_PASSWORD to change it.');
   } else {
-    // Force update to the new requested password for this office
-    db.prepare("UPDATE settings SET value = ? WHERE key = 'admin_password'").run(hashed);
+    console.warn('ADMIN_PASSWORD is not set in .env: admin login is closed until you set it and restart.');
   }
 }
