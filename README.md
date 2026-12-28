@@ -102,6 +102,8 @@ npm install
 # Generate an encryption key for at-rest key storage
 cp .env.example .env
 echo "ENCRYPTION_KEY=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")" >> .env
+# Set the admin dashboard password (change ADMIN_PASSWORD in .env and restart to change it)
+echo "ADMIN_PASSWORD=$(node -e "console.log(require('crypto').randomBytes(18).toString('base64url'))")" >> .env
 
 # Start server + dashboard together
 npm run dev
