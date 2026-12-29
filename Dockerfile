@@ -44,8 +44,8 @@ COPY --from=server-builder /app/server/node_modules ./server/node_modules
 # Copy client build to server's static folder
 COPY --from=client-builder /app/client/dist ./client/dist
 
-# Copy .env (optional if using environment variables in docker-compose)
-COPY .env ./.env
+# .env is not copied into the image (it holds API keys and ADMIN_PASSWORD). docker-compose passes it in
+# with env_file; with plain docker run use --env-file .env.
 
 # Create data directory for SQLite
 RUN mkdir -p /app/server/data && chown node:node /app/server/data

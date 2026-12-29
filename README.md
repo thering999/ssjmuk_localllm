@@ -118,6 +118,10 @@ npm run build
 node server/dist/index.js     # server + dashboard both served on :3001
 ```
 
+With Docker, `docker compose up -d --build` reads `.env` through `env_file`. The image never contains `.env`; with plain `docker run`, pass `--env-file .env`.
+
+The admin password is stored as a salted scrypt hash. Older installs that stored a plain sha256 hash keep working and are moved to scrypt the first time the right password is used (at sign-in, or at start-up when `ADMIN_PASSWORD` matches).
+
 ## Using the API
 
 Any OpenAI-compatible client works. Examples:

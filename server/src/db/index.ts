@@ -1086,17 +1086,60 @@ export function getAdminPasswordHash(): string | null {
   return row?.value ?? null;
 }
 
-export function setAdminPassword(password: string) {
-  const db = getDb();
-  const hashed = crypto.createHash('sha256').update(password).digest('hex');
+// Admin password storage: scrypt with a random salt, stored as "scrypt$N$r$p$saltHex$hashHex".
+// Older installs stored an unsalted sha256 hex digest. That still signs in, and is upgraded to scrypt
+// the first time the right password is seen (at login, or at start-up when ADMIN_PASSWORD matches).
+const SCRYPT_N = 16384;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const SCRYPT_KEYLEN = 64;
+const LEGACY_SHA256 = /^[0-9a-f]{64}$/;
+
+export function hashAdminPassword(password: string): string {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(password, salt, SCRYPT_KEYLEN, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P });
+  return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+
+function sameBytes(a: Buffer, b: Buffer): boolean {
+  return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/** Checks a password against a stored value in either format. Unknown or broken formats never match. */
+export function adminPasswordMatches(password: string, stored: string): boolean {
+  if (typeof password !== 'string' || !stored) return false;
+  if (stored.startsWith('scrypt$')) {
+    const [, n, r, p, saltHex, hashHex] = stored.split('$');
+    const N = Number(n), R = Number(r), P = Number(p);
+    if (![N, R, P].every((x) => Number.isInteger(x) && x > 0) || N > 1 << 20 || R > 32 || P > 16) return false;
+    if (!/^[0-9a-f]{2,}$/.test(saltHex ?? '') || !/^[0-9a-f]{32,256}$/.test(hashHex ?? '')) return false;
+    const want = Buffer.from(hashHex, 'hex');
+    try {
+      const got = crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), want.length, { N, r: R, p: P, maxmem: 256 * N * R });
+      return sameBytes(got, want);
+    } catch {
+      return false;
+    }
+  }
+  if (LEGACY_SHA256.test(stored)) {
+    return sameBytes(crypto.createHash('sha256').update(password).digest(), Buffer.from(stored, 'hex'));
+  }
+  return false;
+}
+
+function storeAdminHash(db: Database.Database, hashed: string) {
   db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_password', ?)").run(hashed);
+}
+
+export function setAdminPassword(password: string) {
+  storeAdminHash(getDb(), hashAdminPassword(password));
 }
 
 export function verifyAdminPassword(password: string): boolean {
   const hash = getAdminPasswordHash();
-  if (!hash) return false;
-  const incoming = crypto.createHash('sha256').update(password).digest('hex');
-  return incoming === hash;
+  if (!hash || !adminPasswordMatches(password, hash)) return false;
+  if (!hash.startsWith('scrypt$')) storeAdminHash(getDb(), hashAdminPassword(password)); // old sha256: upgrade on a good login
+  return true;
 }
 
 export function getSessionSecret(): string {
@@ -1121,9 +1164,10 @@ export function ensureAdminPassword(db: Database.Database, password = process.en
   const existing = db.prepare("SELECT value FROM settings WHERE key = 'admin_password'").get() as { value: string } | undefined;
   const wanted = password.trim();
   if (wanted) {
-    const hashed = crypto.createHash('sha256').update(wanted).digest('hex');
-    if (existing?.value !== hashed) {
-      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_password', ?)").run(hashed);
+    // Same password already stored as scrypt: nothing to write. Same password in the old sha256 form, or a new
+    // password: store a fresh scrypt hash (new salt each time, so the stored text differs on every write).
+    if (!(existing?.value.startsWith('scrypt$') && adminPasswordMatches(wanted, existing.value))) {
+      storeAdminHash(db, hashAdminPassword(wanted));
     }
     return;
   }
