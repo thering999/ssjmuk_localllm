@@ -1,0 +1,15 @@
+# Keep secrets and local data out of the build context and the image
+.env
+.env.*
+!.env.example
+data/
+server/data/
+*.db
+*.db-wal
+*.db-shm
+*.bak
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.git
